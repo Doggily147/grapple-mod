@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Texture Editor</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #1a1a2e; color: #eee; font-family: 'Segoe UI', sans-serif; display: flex; height: 100vh; overflow: hidden; user-select: none; }
+
+#sidebar { width: 260px; background: #16213e; padding: 16px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+#sidebar h2 { font-size: 18px; color: #0f9; margin-bottom: 4px; }
+#sidebar label { font-size: 12px; color: #aaa; }
+#sidebar input[type="range"] { width: 100%; }
+#sidebar select, #sidebar input[type="number"] { width: 100%; padding: 4px 8px; background: #0d1b3e; border: 1px solid #334; color: #eee; border-radius: 4px; }
+#sidebar button { padding: 8px; background: #0d1b3e; border: 1px solid #334; color: #eee; border-radius: 4px; cursor: pointer; font-size: 13px; }
+#sidebar button:hover { background: #1a3a6e; }
+#sidebar button.active { background: #0f9; color: #000; border-color: #0f9; }
+
+.section { border-bottom: 1px solid #334; padding-bottom: 10px; }
+.color-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.color-row input[type="color"] { width: 40px; height: 30px; border: none; cursor: pointer; background: none; }
+#palette { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px; }
+.swatch { width: 22px; height: 22px; border: 2px solid transparent; border-radius: 3px; cursor: pointer; }
+.swatch.active { border-color: #0f9; }
+.swatch.eraser { background: repeating-conic-gradient(#999 0% 25%, #666 0% 50%) 50% / 10px 10px; }
+
+#tools { display: flex; flex-wrap: wrap; gap: 4px; }
+#tools button { flex: 1; min-width: 55px; font-size: 11px; padding: 6px 2px; }
+
+#main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; position: relative; }
+#canvas-wrap { position: relative; border: 2px solid #334; background: repeating-conic-gradient(#2a2a3e 0% 25%, #222238 0% 50%) 50% / 20px 20px; }
+#canvas { image-rendering: pixelated; cursor: crosshair; }
+#preview-wrap { position: absolute; top: 20px; right: 20px; text-align: center; }
+#preview-wrap label { font-size: 11px; color: #888; }
+#preview { image-rendering: pixelated; border: 1px solid #334; background: repeating-conic-gradient(#2a2a3e 0% 25%, #222238 0% 50%) 50% / 8px 8px; }
+
+#bottom-bar { display: flex; gap: 8px; }
+#bottom-bar button { padding: 8px 16px; background: #0d1b3e; border: 1px solid #334; color: #eee; border-radius: 4px; cursor: pointer; font-size: 13px; }
+#bottom-bar button:hover { background: #1a3a6e; }
+#bottom-bar .dl { background: #0a6; border-color: #0f9; }
+#bottom-bar .dl:hover { background: #0c8; }
+
+#grid-toggle { position: absolute; top: 20px; left: 20px; }
+#coords { position: absolute; bottom: 20px; left: 20px; font-size: 12px; color: #888; }
+
+#layers { display: flex; flex-direction: column; gap: 4px; max-height: 120px; overflow-y: auto; }
+.layer-row { display: flex; align-items: center; gap: 6px; padding: 4px; background: #0d1b3e; border-radius: 3px; cursor: pointer; font-size: 12px; }
+.layer-row.active { background: #1a3a6e; border: 1px solid #0f9; }
+.layer-row .vis { cursor: pointer; }
+
+#history-info { font-size: 11px; color: #666; text-align: center; }
+</style>
+</head>
+<body>
+
+<div id="sidebar">
+  <h2>Texture Editor</h2>
+
+  <div class="section">
+    <label>Canvas Size</label>
+    <div style="display:flex;gap:6px;margin-top:4px;">
+      <input type="number" id="sizeW" value="16" min="1" max="128" style="width:50%">
+      <span style="line-height:28px;">x</span>
+      <input type="number" id="sizeH" value="16" min="1" max="128" style="width:50%">
+      <button onclick="resizeCanvas()" style="white-space:nowrap">Apply</button>
+    </div>
+    <div style="margin-top:6px;">
+      <label>Presets</label>
+      <select onchange="applyPreset(this.value)">
+        <option value="">Custom</option>
+        <option value="16">16x16</option>
+        <option value="32">32x32</option>
+        <option value="64">64x64</option>
+        <option value="128">128x128</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="section">
+    <label>Tool</label>
+    <div id="tools">
+      <button class="active" data-tool="pencil">Pencil</button>
+      <button data-tool="eraser">Eraser</button>
+      <button data-tool="fill">Fill</button>
+      <button data-tool="line">Line</button>
+      <button data-tool="rect">Rect</button>
+      <button data-tool="circle">Circle</button>
+      <button data-tool="picker">Picker</button>
+      <button data-tool="mirror">Mirror</button>
+    </div>
+    <div style="margin-top:6px;">
+      <label>Brush Size: <span id="brushVal">1</span></label>
+      <input type="range" id="brushSize" min="1" max="8" value="1" oninput="document.getElementById('brushVal').textContent=this.value">
+    </div>
+    <div style="margin-top:4px;">
+      <label>Opacity: <span id="opVal">100</span>%</label>
+      <input type="range" id="opacity" min="1" max="100" value="100" oninput="document.getElementById('opVal').textContent=this.value">
+    </div>
+  </div>
+
+  <div class="section">
+    <label>Color</label>
+    <div class="color-row" style="margin-top:4px;">
+      <input type="color" id="colorPicker" value="#ffcc00">
+      <span id="hexLabel">#ffcc00</span>
+      <button onclick="addToPalette()" style="font-size:11px;padding:4px 8px;">+ Save</button>
+    </div>
+    <div id="palette">
+      <div class="swatch eraser" title="Eraser" onclick="selectEraser()"></div>
+    </div>
+  </div>
+
+  <div class="section">
+    <label>Palette Presets</label>
+    <select id="palettePreset" onchange="loadPalette(this.value)" style="margin-top:4px;">
+      <option value="mc">Minecraft</option>
+      <option value="gold">Gold/Brown</option>
+      <option value="stone">Stone/Gray</option>
+      <option value="nature">Nature</option>
+      <option value="neon">Neon</option>
+    </select>
+  </div>
+
+  <div class="section">
+    <label>Layers</label>
+    <div id="layers"></div>
+    <div style="display:flex;gap:4px;margin-top:4px;">
+      <button onclick="addLayer()" style="flex:1">+ Layer</button>
+      <button onclick="deleteLayer()" style="flex:1">- Delete</button>
+    </div>
+  </div>
+
+  <div>
+    <div id="history-info">Ctrl+Z undo | Ctrl+Y redo</div>
+  </div>
+</div>
+
+<div id="main">
+  <div id="grid-toggle">
+    <button onclick="toggleGrid()" id="gridBtn">Grid: ON</button>
+  </div>
+  <div id="canvas-wrap">
+    <canvas id="canvas"></canvas>
+  </div>
+  <div id="preview-wrap">
+    <label>Preview (1x)</label><br>
+    <canvas id="preview"></canvas>
+  </div>
+  <div id="bottom-bar">
+    <button class="dl" onclick="downloadPNG()">Download PNG</button>
+    <button class="dl" onclick="download2x()">Download 2x</button>
+    <button class="dl" onclick="download4x()">Download 4x</button>
+    <button onclick="clearCanvas()">Clear</button>
+    <button onclick="importImage()">Import</button>
+  </div>
+  <div id="coords">0, 0</div>
+</div>
+
+<input type="file" id="fileInput" accept="image/*" style="display:none">
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const preview = document.getElementById('preview');
+const pctx = preview.getContext('2d');
+
+let W = 16, H = 16;
+let zoom = 24;
+let showGrid = true;
+let tool = 'pencil';
+let drawing = false;
+let currentColor = '#ffcc00';
+let isEraser = false;
+let layers = [];
+let activeLayer = 0;
+let history = [];
+let historyIdx = -1;
+let lineStart = null;
+
+const palettes = {
+  mc: ['#8B8B8B','#737373','#5A5A5A','#6B4226','#8B5A2B','#A0522D','#228B22','#2E8B57','#006400','#4169E1','#1E90FF','#87CEEB','#FF4500','#FF6347','#FFD700','#FFCC00','#FFA500','#FF8C00','#FFFFFF','#000000','#808080','#C0C0C0','#654321','#D2B48C','#F5F5DC','#E0E0E0'],
+  gold: ['#FFD700','#FFC300','#FFAA00','#FF8C00','#E5A100','#CC8400','#B8860B','#DAA520','#CD853F','#A0522D','#8B6914','#6B4226','#8B7355','#D2B48C','#F5DEB3','#FFFACD'],
+  stone: ['#E0E0E0','#C0C0C0','#A9A9A9','#808080','#696969','#555555','#404040','#2F2F2F','#1A1A1A','#D3D3D3','#BEBEBE','#989898','#787878','#4A4A4A','#333333','#F5F5F5'],
+  nature: ['#228B22','#2E8B57','#006400','#32CD32','#90EE90','#8FBC8F','#6B8E23','#556B2F','#8B4513','#A0522D','#D2691E','#DEB887','#87CEEB','#4682B4','#2F4F4F','#F0E68C'],
+  neon: ['#FF00FF','#00FFFF','#FF0080','#80FF00','#0080FF','#FF8000','#8000FF','#00FF80','#FF0040','#40FF00','#0040FF','#FF4000','#FF00BF','#BF00FF','#00FFBF','#BFFF00']
+};
+
+function init() {
+  layers = [createLayer('Layer 1')];
+  activeLayer = 0;
+  calcZoom();
+  canvas.width = W * zoom;
+  canvas.height = H * zoom;
+  preview.width = W;
+  preview.height = H;
+  saveHistory();
+  renderLayers();
+  draw();
+  loadPalette('mc');
+}
+
+function createLayer(name) {
+  const data = new Array(W * H).fill(null);
+  return { name, data, visible: true };
+}
+
+function calcZoom() {
+  const maxW = window.innerWidth - 320;
+  const maxH = window.innerHeight - 120;
+  zoom = Math.max(2, Math.min(Math.floor(maxW / W), Math.floor(maxH / H), 48));
+}
+
+function resizeCanvas() {
+  const nw = parseInt(document.getElementById('sizeW').value) || 16;
+  const nh = parseInt(document.getElementById('sizeH').value) || 16;
+  W = Math.min(128, Math.max(1, nw));
+  H = Math.min(128, Math.max(1, nh));
+  layers = [createLayer('Layer 1')];
+  activeLayer = 0;
+  history = []; historyIdx = -1;
+  calcZoom();
+  canvas.width = W * zoom;
+  canvas.height = H * zoom;
+  preview.width = W;
+  preview.height = H;
+  saveHistory();
+  renderLayers();
+  draw();
+}
+
+function applyPreset(v) {
+  if (!v) return;
+  document.getElementById('sizeW').value = v;
+  document.getElementById('sizeH').value = v;
+  resizeCanvas();
+}
+
+function getColor() {
+  if (isEraser || tool === 'eraser') return null;
+  const hex = currentColor;
+  const op = parseInt(document.getElementById('opacity').value) / 100;
+  const r = parseInt(hex.slice(1,3),16);
+  const g = parseInt(hex.slice(3,5),16);
+  const b = parseInt(hex.slice(5,7),16);
+  return `rgba(${r},${g},${b},${op})`;
+}
+
+function setPixel(x, y) {
+  if (x < 0 || x >= W || y < 0 || y >= H) return;
+  const layer = layers[activeLayer];
+  if (!layer.visible) return;
+  const bs = parseInt(document.getElementById('brushSize').value);
+  for (let dy = 0; dy < bs; dy++) {
+    for (let dx = 0; dx < bs; dx++) {
+      const px = x + dx, py = y + dy;
+      if (px >= 0 && px < W && py >= 0 && py < H) {
+        layer.data[py * W + px] = (tool === 'eraser' || isEraser) ? null : getColor();
+      }
+    }
+  }
+  if (tool === 'mirror') {
+    const mx = W - 1 - x;
+    for (let dy = 0; dy < bs; dy++) {
+      for (let dx = 0; dx < bs; dx++) {
+        const px = mx - dx, py = y + dy;
+        if (px >= 0 && px < W && py >= 0 && py < H) {
+          layer.data[py * W + px] = (isEraser) ? null : getColor();
+        }
+      }
+    }
+  }
+}
+
+function fill(x, y) {
+  const layer = layers[activeLayer];
+  if (!layer.visible) return;
+  const target = layer.data[y * W + x];
+  const replacement = (tool === 'eraser' || isEraser) ? null : getColor();
+  if (target === replacement) return;
+  const stack = [[x, y]];
+  while (stack.length) {
+    const [cx, cy] = stack.pop();
+    if (cx < 0 || cx >= W || cy < 0 || cy >= H) continue;
+    if (layer.data[cy * W + cx] !== target) continue;
+    layer.data[cy * W + cx] = replacement;
+    stack.push([cx+1,cy],[cx-1,cy],[cx,cy+1],[cx,cy-1]);
+  }
+}
+
+function drawLine(x0, y0, x1, y1) {
+  const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
+  const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy;
+  while (true) {
+    setPixel(x0, y0);
+    if (x0 === x1 && y0 === y1) break;
+    const e2 = 2 * err;
+    if (e2 > -dy) { err -= dy; x0 += sx; }
+    if (e2 < dx) { err += dx; y0 += sy; }
+  }
+}
+
+function drawRect(x0, y0, x1, y1) {
+  const minX = Math.min(x0,x1), maxX = Math.max(x0,x1);
+  const minY = Math.min(y0,y1), maxY = Math.max(y0,y1);
+  for (let x = minX; x <= maxX; x++) { setPixel(x, minY); setPixel(x, maxY); }
+  for (let y = minY; y <= maxY; y++) { setPixel(minX, y); setPixel(maxX, y); }
+}
+
+function drawCircle(cx, cy, x1, y1) {
+  const r = Math.round(Math.sqrt((x1-cx)**2 + (y1-cy)**2));
+  let x = r, y = 0, d = 1 - r;
+  while (x >= y) {
+    setPixel(cx+x,cy+y); setPixel(cx-x,cy+y);
+    setPixel(cx+x,cy-y); setPixel(cx-x,cy-y);
+    setPixel(cx+y,cy+x); setPixel(cx-y,cy+x);
+    setPixel(cx+y,cy-x); setPixel(cx-y,cy-x);
+    y++;
+    if (d <= 0) { d += 2*y+1; }
+    else { x--; d += 2*y - 2*x + 1; }
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  // draw checkerboard bg
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      ctx.fillStyle = (x + y) % 2 === 0 ? '#2a2a3e' : '#222238';
+      ctx.fillRect(x * zoom, y * zoom, zoom, zoom);
+    }
+  }
+  // draw layers
+  for (const layer of layers) {
+    if (!layer.visible) continue;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const c = layer.data[y * W + x];
+        if (c) {
+          ctx.fillStyle = c;
+          ctx.fillRect(x * zoom, y * zoom, zoom, zoom);
+        }
+      }
+    }
+  }
+  // grid
+  if (showGrid && zoom >= 4) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= W; x++) {
+      ctx.beginPath(); ctx.moveTo(x*zoom+0.5, 0); ctx.lineTo(x*zoom+0.5, H*zoom); ctx.stroke();
+    }
+    for (let y = 0; y <= H; y++) {
+      ctx.beginPath(); ctx.moveTo(0, y*zoom+0.5); ctx.lineTo(W*zoom, y*zoom+0.5); ctx.stroke();
+    }
+  }
+  // preview
+  pctx.clearRect(0, 0, W, H);
+  for (const layer of layers) {
+    if (!layer.visible) continue;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const c = layer.data[y * W + x];
+        if (c) { pctx.fillStyle = c; pctx.fillRect(x, y, 1, 1); }
+      }
+    }
+  }
+}
+
+function getPixelPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  return [Math.floor((e.clientX - rect.left) / zoom), Math.floor((e.clientY - rect.top) / zoom)];
+}
+
+canvas.addEventListener('mousedown', (e) => {
+  drawing = true;
+  const [x, y] = getPixelPos(e);
+  if (tool === 'picker') {
+    const layer = layers[activeLayer];
+    const c = layer.data[y * W + x];
+    if (c) {
+      const m = c.match(/rgba?\((\d+),(\d+),(\d+)/);
+      if (m) {
+        const hex = '#' + [m[1],m[2],m[3]].map(v => parseInt(v).toString(16).padStart(2,'0')).join('');
+        currentColor = hex;
+        document.getElementById('colorPicker').value = hex;
+        document.getElementById('hexLabel').textContent = hex;
+        isEraser = false;
+      }
+    }
+    return;
+  }
+  if (tool === 'fill') {
+    fill(x, y);
+    saveHistory();
+    draw();
+    return;
+  }
+  if (tool === 'line' || tool === 'rect' || tool === 'circle') {
+    lineStart = [x, y];
+    return;
+  }
+  setPixel(x, y);
+  draw();
+});
+
+canvas.addEventListener('mousemove', (e) => {
+  const [x, y] = getPixelPos(e);
+  document.getElementById('coords').textContent = `${x}, ${y}`;
+  if (!drawing) return;
+  if (tool === 'line' || tool === 'rect' || tool === 'circle' || tool === 'picker') return;
+  setPixel(x, y);
+  draw();
+});
+
+canvas.addEventListener('mouseup', (e) => {
+  if (!drawing) return;
+  drawing = false;
+  const [x, y] = getPixelPos(e);
+  if (lineStart) {
+    if (tool === 'line') drawLine(lineStart[0], lineStart[1], x, y);
+    else if (tool === 'rect') drawRect(lineStart[0], lineStart[1], x, y);
+    else if (tool === 'circle') drawCircle(lineStart[0], lineStart[1], x, y);
+    lineStart = null;
+  }
+  saveHistory();
+  draw();
+});
+
+canvas.addEventListener('mouseleave', () => {
+  if (drawing && !lineStart) { drawing = false; saveHistory(); }
+});
+
+// tools
+document.querySelectorAll('#tools button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#tools button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    tool = btn.dataset.tool;
+    if (tool !== 'eraser') isEraser = false;
+  });
+});
+
+document.getElementById('colorPicker').addEventListener('input', (e) => {
+  currentColor = e.target.value;
+  document.getElementById('hexLabel').textContent = e.target.value;
+  isEraser = false;
+});
+
+function selectEraser() { isEraser = true; tool = 'eraser'; document.querySelectorAll('#tools button').forEach(b => b.classList.remove('active')); document.querySelector('[data-tool="eraser"]').classList.add('active'); }
+
+function addToPalette() {
+  const pal = document.getElementById('palette');
+  const s = document.createElement('div');
+  s.className = 'swatch';
+  s.style.background = currentColor;
+  s.title = currentColor;
+  s.onclick = () => { currentColor = s.title; document.getElementById('colorPicker').value = s.title; document.getElementById('hexLabel').textContent = s.title; isEraser = false; };
+  pal.appendChild(s);
+}
+
+function loadPalette(name) {
+  const colors = palettes[name] || palettes.mc;
+  const pal = document.getElementById('palette');
+  pal.innerHTML = '<div class="swatch eraser" title="Eraser" onclick="selectEraser()"></div>';
+  colors.forEach(c => {
+    const s = document.createElement('div');
+    s.className = 'swatch';
+    s.style.background = c;
+    s.title = c;
+    s.onclick = () => { currentColor = c; document.getElementById('colorPicker').value = c; document.getElementById('hexLabel').textContent = c; isEraser = false; };
+    pal.appendChild(s);
+  });
+}
+
+function toggleGrid() {
+  showGrid = !showGrid;
+  document.getElementById('gridBtn').textContent = 'Grid: ' + (showGrid ? 'ON' : 'OFF');
+  draw();
+}
+
+// layers
+function renderLayers() {
+  const el = document.getElementById('layers');
+  el.innerHTML = '';
+  layers.forEach((l, i) => {
+    const row = document.createElement('div');
+    row.className = 'layer-row' + (i === activeLayer ? ' active' : '');
+    row.innerHTML = `<span class="vis">${l.visible ? '👁' : '🚫'}</span> ${l.name}`;
+    row.onclick = () => { activeLayer = i; renderLayers(); };
+    row.querySelector('.vis').onclick = (e) => { e.stopPropagation(); l.visible = !l.visible; renderLayers(); draw(); };
+    el.appendChild(row);
+  });
+}
+
+function addLayer() {
+  layers.push(createLayer('Layer ' + (layers.length + 1)));
+  activeLayer = layers.length - 1;
+  renderLayers();
+  saveHistory();
+}
+
+function deleteLayer() {
+  if (layers.length <= 1) return;
+  layers.splice(activeLayer, 1);
+  activeLayer = Math.min(activeLayer, layers.length - 1);
+  renderLayers();
+  saveHistory();
+  draw();
+}
+
+// history
+function saveHistory() {
+  const state = layers.map(l => ({ name: l.name, data: [...l.data], visible: l.visible }));
+  history = history.slice(0, historyIdx + 1);
+  history.push(JSON.parse(JSON.stringify(state)));
+  historyIdx = history.length - 1;
+  if (history.length > 50) { history.shift(); historyIdx--; }
+}
+
+function undo() {
+  if (historyIdx <= 0) return;
+  historyIdx--;
+  restoreHistory();
+}
+
+function redo() {
+  if (historyIdx >= history.length - 1) return;
+  historyIdx++;
+  restoreHistory();
+}
+
+function restoreHistory() {
+  const state = history[historyIdx];
+  layers = state.map(l => ({ name: l.name, data: [...l.data], visible: l.visible }));
+  activeLayer = Math.min(activeLayer, layers.length - 1);
+  renderLayers();
+  draw();
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.key === 'z') { e.preventDefault(); undo(); }
+  if (e.ctrlKey && e.key === 'y') { e.preventDefault(); redo(); }
+});
+
+// export
+function getFlatCanvas(scale) {
+  const c = document.createElement('canvas');
+  c.width = W * scale; c.height = H * scale;
+  const cx = c.getContext('2d');
+  cx.imageSmoothingEnabled = false;
+  for (const layer of layers) {
+    if (!layer.visible) continue;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const col = layer.data[y * W + x];
+        if (col) { cx.fillStyle = col; cx.fillRect(x*scale, y*scale, scale, scale); }
+      }
+    }
+  }
+  return c;
+}
+
+function downloadPNG() {
+  const c = getFlatCanvas(1);
+  const a = document.createElement('a');
+  a.download = 'texture_' + W + 'x' + H + '.png';
+  a.href = c.toDataURL('image/png');
+  a.click();
+}
+
+function download2x() {
+  const c = getFlatCanvas(2);
+  const a = document.createElement('a');
+  a.download = 'texture_' + W + 'x' + H + '_2x.png';
+  a.href = c.toDataURL('image/png');
+  a.click();
+}
+
+function download4x() {
+  const c = getFlatCanvas(4);
+  const a = document.createElement('a');
+  a.download = 'texture_' + W + 'x' + H + '_4x.png';
+  a.href = c.toDataURL('image/png');
+  a.click();
+}
+
+function clearCanvas() {
+  layers[activeLayer].data.fill(null);
+  saveHistory();
+  draw();
+}
+
+function importImage() {
+  document.getElementById('fileInput').click();
+}
+
+document.getElementById('fileInput').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const img = new Image();
+  img.onload = () => {
+    W = img.width; H = img.height;
+    document.getElementById('sizeW').value = W;
+    document.getElementById('sizeH').value = H;
+    calcZoom();
+    canvas.width = W * zoom;
+    canvas.height = H * zoom;
+    preview.width = W;
+    preview.height = H;
+    const tc = document.createElement('canvas');
+    tc.width = W; tc.height = H;
+    const tcx = tc.getContext('2d');
+    tcx.drawImage(img, 0, 0);
+    const idata = tcx.getImageData(0, 0, W, H).data;
+    const layer = createLayer('Imported');
+    for (let i = 0; i < W * H; i++) {
+      const r = idata[i*4], g = idata[i*4+1], b = idata[i*4+2], a = idata[i*4+3];
+      if (a > 0) layer.data[i] = `rgba(${r},${g},${b},${(a/255).toFixed(2)})`;
+    }
+    layers = [layer];
+    activeLayer = 0;
+    history = []; historyIdx = -1;
+    saveHistory();
+    renderLayers();
+    draw();
+  };
+  img.src = URL.createObjectURL(file);
+  e.target.value = '';
+});
+
+init();
+</script>
+</body>
+</html>

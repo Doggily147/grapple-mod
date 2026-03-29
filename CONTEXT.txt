@@ -1,0 +1,143 @@
+===============================================
+GRAPPLE MOD — FULL PROJECT CONTEXT
+Built with Claude Code, March 28-29, 2026
+===============================================
+
+=== GAME INFO ===
+Game: Grapple by Barji
+Steam AppID: 1428870
+Engine: Unity 2022.3.18 (URP — Universal Render Pipeline)
+Platform: Windows x64, Mono
+Install: C:\Program Files (x86)\Steam\steamapps\common\Grapple\
+Main DLL: Grapple_Data\Managed\Assembly-CSharp.dll
+
+=== GAME ARCHITECTURE ===
+- GameManager (central hub) → holds InputManager, RenderManager, UIManager, LevelManager, PlayerController
+- PlayerController → rigidbody movement, planetary gravity, jump (jumpForce + isGrounded + groundCheck + groundMask), speed/maxVelocity/drag
+- Hook → grapple system using Unity SpringJoint (strength, damper, mass, upthrust, maxDistance)
+  - StartGrapple(Transform target, Vector3 point) — adds SpringJoint, sets anchor
+  - StopGrapple() — spawns FreeRope, destroys joint
+  - FixedUpdate — applies upthrust force toward grapple point
+  - Update — raycasts from camera, checks LeftMouse input
+- Rope → visual only (LineRenderer + custom Spring class for wave animation)
+- Spring → damped spring simulation (strength, damper, target, velocity, value)
+- FreeRope → detached rope with own Rigidbody + SpringJoint
+- CameraController → mouse look (sensitivity, xRot, yRot)
+- InputManager → Unity new Input System (MoveDir, MouseDelta, Jump, Pause, LeftMouse)
+- UIManager → manages all menus (Main, LevelSelect, Options/Pause, Game HUD, Results, CustomLevels, LevelEditor, Customize)
+- RenderManager → Volume + DepthOfField + SpeedLines
+- LevelManager → timer, levelStarted, levelFinished
+- LevelTrigger → START and END trigger zones
+- CustomizeMenu → grapple color customizer (RGB sliders + material)
+- Scenes: 0=Menu, 1-9=Levels, 10=Level Editor
+
+=== POST-PROCESSING AVAILABLE ===
+URP Built-in: Bloom, Vignette, ChromaticAberration, ColorAdjustments, FilmGrain, MotionBlur, DepthOfField, LensDistortion, WhiteBalance, SplitToning, ChannelMixer, ColorCurves, ColorLookup, LiftGammaGain, PaniniProjection, ShadowsMidtonesHighlights, Tonemapping
+SC Post Effects (SCPE): Pixelize, Scanlines, EdgeDetection, Dithering, Colorize, Posterize, Sketch, Mosaic, HueShift3D, Kuwahara, TubeDistortion, SpeedLines, Sharpen, Blur, RadialBlur, BlackBars, LightStreaks, Fog, Sunshafts, LensFlares, Gradient, ColorSplit, Caustics, CloudShadows, Danger, DoubleVision, Kaleidoscope, Overlay, Refraction, Ripples, Transition
+HBAO: HorizonBasedAmbientOcclusion (intensity, radius, quality, resolution, multiBounce, colorBleeding)
+
+=== MOD APPROACH ===
+Method: Direct IL injection via Mono.Cecil
+- Assembly-CSharp.dll is patched to call ModMenuBoot.Init() from MainMenu.Start() and GameManager.Awake()
+- GrappleArena.dll is added to Grapple_Data/Managed/ and registered in ScriptingAssemblies.json
+- Original Assembly-CSharp.dll backed up as .bak
+- No BepInEx dependency for core functionality (BepInEx is installed but not required)
+
+=== MOD FEATURES ===
+
+1. MOD MENU (F2)
+   - 7 tabs: Graphics, Lighting, Shaders, Rendering, World, Gameplay, Presets
+   - Full slider controls for all URP + SCPE post-processing effects
+   - Rendering: render scale, AA (FXAA/SMAA), MSAA, HDR, shadows, SRP batcher
+   - World: reflections (probes, intensity, bounces), ambient lighting, material boost, water controls
+   - Gameplay: speed/jump/velocity multipliers, FOV, sensitivity
+   - Master presets: Absolute Max, Ultra Realistic, Performance, Stylized, Atmospheric, Dark Realism, Vanilla
+   - Water presets: Blender Water, Minecraft Shader Water, Realistic Ocean
+   - Red crosshair in-game
+   - Cursor properly handled (visible in menu, locked in-game, visible on main menu)
+
+2. CITY MODE
+   - "City" button injected into main menu (cloned from Play button)
+   - 10x10 grid of city blocks with roads, sidewalks, center stripes
+   - Buildings 18-130m tall, taller near center (seeded RNG for consistency)
+   - Glass windows per floor, some emissive (lit from inside)
+   - Metal floor separators, roof details, AC units, antennas with red lights
+   - Central park with grass, trees, ponds (main + small)
+   - ~12% of blocks have ponds instead of buildings
+   - Stone-edged ponds with dark basin and semi-transparent water
+   - Street lights at every intersection
+   - All surfaces on correct groundMask layer (jump + grapple work)
+   - Player spawns on rooftop at 100m altitude
+   - Grapple range boosted to 150m for tall buildings
+   - Uses 100% vanilla game physics (Hook, SpringJoint, PlayerController)
+
+3. DUAL GRAPPLE (City mode)
+   - RMB shoots second grapple with opposite color (180° hue shift)
+   - Same SpringJoint physics as main hook (reads all values from Hook component)
+   - Wave-animated LineRenderer rope
+   - Both grapples can be attached simultaneously
+   - Hold RMB = attached, release = detach
+
+4. HUD (City mode)
+   - Speed in km/h with color coding (white→blue→orange→red)
+   - Speed bar (0-200 km/h)
+   - Altitude in meters
+   - Total distance traveled (m / km)
+   - Max speed record
+   - Grapple status indicator
+
+5. TEXTURE EDITOR
+   - Standalone HTML/JS pixel art editor at texture-editor/index.html
+   - Minecraft texture presets (16x16, 32x32, 64x64, 128x128)
+   - 10 tools: Pencil, Eraser, Fill, Line, Rect, Filled Rect, Circle, Picker, Mirror, Dither
+   - 10 Minecraft palettes
+   - Layers, undo/redo, rotate/flip
+   - 3D isometric block preview
+   - Export at 1x/2x/4x/8x
+   - Import existing textures
+
+=== FILE STRUCTURE ===
+GrappleMod/
+├── release/                    ← DISTRIBUTABLE
+│   ├── install.bat             ← One-click installer
+│   ├── uninstall.bat           ← One-click uninstaller
+│   ├── GrappleArena.dll        ← Compiled mod
+│   ├── patch_game.py           ← IL patcher
+│   ├── README.md               ← Documentation
+│   ├── CONTEXT.txt             ← This file
+│   ├── source/                 ← Full C# source
+│   │   ├── GrappleArena.csproj
+│   │   ├── ModMenu.cs          ← Mod menu + boot + city button injection
+│   │   ├── CityMode.cs         ← City builder + HUD + scene setup
+│   │   ├── DualGrapple.cs      ← Second grapple (RMB, opposite color)
+│   │   ├── WaterSystem.cs      ← Water wave/ripple animator
+│   │   ├── MeshLoader.cs       ← Runtime mesh loading (unused currently)
+│   │   └── *.cs                ← Other files (stubs)
+│   └── texture-editor/
+│       └── index.html          ← MC Texture Editor
+├── GrappleArena/               ← Build project
+├── patch_game.py               ← IL patcher (working copy)
+├── mc-texture-editor/          ← Texture editor (working copy)
+└── models/                     ← 3D models (extracted, unused currently)
+
+=== KEY TECHNICAL DETAILS ===
+- Mod DLL targets netstandard2.0
+- References game's own managed DLLs (URP, SCPE, HBAO, Assembly-CSharp)
+- IL injection: inserts `call GrappleArena.ModMenuBoot::Init()` before `ret` in MainMenu.Start() and GameManager.Awake()
+- City surfaces use groundMask layer from PlayerController so isGrounded detection works
+- Dual grapple reads Hook's SpringJoint settings via reflection
+- Water material uses transparent render queue (3000)
+- All presets use negative postExposure to compensate for bloom brightness
+- Cursor handling: checks scene index — menu scene keeps cursor visible, game scenes lock it, calls UIManager.SetCursorState via reflection
+
+=== DEPENDENCIES ===
+- Python 3.x (for patch_game.py)
+- pythonnet (pip install pythonnet) — for Mono.Cecil IL patching
+- Mono.Cecil — from BepInEx/core/ (already installed)
+- BepInEx 5.4.23 — installed but only used for Mono.Cecil access and logging
+
+=== HOW TO REBUILD ===
+cd GrappleMod/GrappleArena
+dotnet build -c Release
+cp bin/Release/netstandard2.0/GrappleArena.dll "C:/Program Files (x86)/Steam/steamapps/common/Grapple/Grapple_Data/Managed/"
+python ../patch_game.py
