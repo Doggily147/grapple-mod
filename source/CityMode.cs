@@ -24,7 +24,6 @@ namespace GrappleArena
                 cityObj = new GameObject("__CityMode__");
                 Object.DontDestroyOnLoad(cityObj);
                 cityObj.AddComponent<CitySetup>();
-                cityObj.AddComponent<DualGrapple>();
             }
             else
             {
@@ -43,13 +42,19 @@ namespace GrappleArena
     public class CitySetup : MonoBehaviour
     {
         private GameObject cityRoot;
+        private bool setupRunning = false;
 
         // Materials
         Material concrete, darkConcrete, glass, road, sidewalk, metal, roof, litWindow, park, trunk, leaf, stripe, waterMat;
 
         void Start() { Run(); }
 
-        public void Run() { StartCoroutine(Setup()); }
+        public void Run()
+        {
+            if (setupRunning) return;
+            setupRunning = true;
+            StartCoroutine(Setup());
+        }
 
         IEnumerator Setup()
         {
@@ -61,21 +66,29 @@ namespace GrappleArena
             var hook = FindObjectOfType<Barji.Player.Hook>();
 
             // Figure out what layer the ground uses so jump + grapple work
-            int groundLayer = 0;
-            if (player != null)
+            // Try named layer first, then fall back to reading from PlayerController's groundMask
+            int groundLayer = LayerMask.NameToLayer("Ground");
+            if (groundLayer == -1)
+            {
+                // Try other common names
+                groundLayer = LayerMask.NameToLayer("ground");
+                if (groundLayer == -1) groundLayer = LayerMask.NameToLayer("Terrain");
+            }
+            if (groundLayer == -1 && player != null)
             {
                 var maskField = typeof(Barji.Player.PlayerController).GetField("groundMask",
                     System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
                 if (maskField != null)
                 {
                     LayerMask mask = (LayerMask)maskField.GetValue(player);
-                    // Find which layer bit is set
-                    for (int i = 0; i < 32; i++)
+                    // Find the highest layer bit (skip layer 0 Default — likely wrong)
+                    for (int i = 31; i >= 0; i--)
                     {
                         if ((mask.value & (1 << i)) != 0) { groundLayer = i; break; }
                     }
                 }
             }
+            if (groundLayer == -1) groundLayer = 0;
             Debug.Log("[CityMode] Ground layer: " + groundLayer + " (" + LayerMask.LayerToName(groundLayer) + ")");
 
             // === DESTROY ALL LEVEL GEOMETRY INCLUDING BRIDGE/ENVIRONMENT ===
@@ -111,10 +124,12 @@ namespace GrappleArena
             foreach (var t in allObjects)
             {
                 if (t == null || t.gameObject == null) continue;
+                // NEVER destroy anything that's a child of the player
+                if (player != null && t.root == player.transform.root) continue;
                 string objName = t.gameObject.name.ToLower();
                 if (objName.Contains("bridge") || objName.Contains("environment") ||
                     objName.Contains("level_") || objName.Contains("terrain") ||
-                    objName.Contains("ground") || objName.Contains("platform"))
+                    objName.Contains("platform"))
                 {
                     // Don't destroy if it's part of our city or a kept system
                     if (t.root.name.StartsWith("__") || t.root.name == "City") continue;
@@ -133,26 +148,41 @@ namespace GrappleArena
             MakeMats();
             BuildCity(groundLayer);
 
-            // === SPAWN PLAYER ON TOP OF A TALL BUILDING ===
+            // === FORCE-BUILD A DEDICATED SPAWN BUILDING ===
+            // Place a guaranteed large building next to the park for the player to spawn on
+            float spawnX = 97.5f; // block (1,0) center
+            float spawnZ = 32.5f;
+            float spawnH = 80f;
+            float spawnW = 20f;
+            float spawnD = 20f;
+            // Main body
+            MakeBox(new Vector3(spawnX, spawnH / 2, spawnZ), new Vector3(spawnW, spawnH, spawnD), concrete, groundLayer);
+            // Roof — large flat walkable surface
+            MakeBox(new Vector3(spawnX, spawnH + 0.25f, spawnZ), new Vector3(spawnW + 1f, 0.5f, spawnD + 1f), roof, groundLayer);
+            Debug.Log("[CityMode] Spawn building at (" + spawnX + ", " + spawnH + ", " + spawnZ + ") layer=" + groundLayer);
+
+            // === SPAWN PLAYER ON THE SPAWN BUILDING ===
             if (player != null)
             {
-                // Spawn on a building near center — first block has buildings ~80-130m tall
-                // Block at (32.5, 32.5) is the first non-park block
-                player.transform.position = new Vector3(32.5f, 100f, 32.5f);
+                player.transform.position = new Vector3(spawnX, spawnH + 2f, spawnZ);
                 var rb = player.GetComponent<Rigidbody>();
-                if (rb != null) rb.velocity = Vector3.zero;
+                if (rb != null)
+                {
+                    rb.velocity = Vector3.zero;
+                    // Don't touch useGravity — game uses its own planetary gravity system
+                }
             }
 
-            // Increase grapple range for tall buildings
+            // Increase grapple range and pull strength for tall buildings
             if (hook != null)
             {
                 SetField(hook, "maxDistance", 150f);
-                // Increase spring strength slightly for longer swings
-                SetField(hook, "strength", 6f);
-                SetField(hook, "upthrust", 3f);
+                SetField(hook, "strength", 8f);
+                SetField(hook, "upthrust", 6f); // Strong pull toward grapple point
             }
 
             Debug.Log("[CityMode] City ready! Layer=" + groundLayer);
+            setupRunning = false;
         }
 
         void MakeMats()
@@ -460,15 +490,18 @@ namespace GrappleArena
             }
 
             // Controls
+            string controls = VRInput.IsVR
+                ? "LT = Grapple  |  RT = Snap  |  RGrip = Mega  |  A = Jump  |  Menu = Exit"
+                : "LMB = Grapple  |  RMB = Snap  |  MMB = Mega  |  Space = Jump  |  ESC = Exit";
             GUI.Label(new Rect(0, Screen.height - 25, Screen.width, 20),
-                "LMB = Grapple  |  Space = Jump  |  WASD = Move  |  ESC = Exit",
+                controls,
                 new GUIStyle(GUI.skin.label) { fontSize = 12, alignment = TextAnchor.LowerCenter, normal = { textColor = new Color(1, 1, 1, 0.3f) } });
         }
 
         void Update()
         {
             if (!CityBoot.CityMode) return;
-            if (Input.GetKeyDown(KeyCode.Escape))
+            if (Input.GetKeyDown(KeyCode.Escape) || VRInput.MenuDown)
                 CityBoot.ExitCity();
         }
     }

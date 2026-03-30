@@ -22,6 +22,7 @@ namespace GrappleArena
             modObj = new GameObject("__GrappleModMenu__");
             Object.DontDestroyOnLoad(modObj);
             modObj.AddComponent<ModMenu>();
+            modObj.AddComponent<DualGrapple>(); // Arms + extra grapples in ALL levels
             initialized = true;
 
             if (!sceneHooked)
@@ -916,9 +917,14 @@ namespace GrappleArena
             if (camCtrl != null && defaultSens > 0)
                 SetF(camCtrl, "sensitivity", defaultSens * sensMult);
 
+            y = Sec("Extras", y, w);
+            bool newArms = GUI.Toggle(new Rect(10, y, w - 20, 20), DualGrapple.showArms, " Show Arms & Fists");
+            if (newArms != DualGrapple.showArms) DualGrapple.showArms = newArms;
+            y += 26;
+
             y += 10;
             if (GUI.Button(new Rect(10, y, w - 20, 34), "Reset All to Default", presetBtnStyle))
-            { speedMult = 1; jumpMult = 1; velMult = 1; sensMult = 1; fov = defaultFov > 0 ? defaultFov : 80; }
+            { speedMult = 1; jumpMult = 1; velMult = 1; sensMult = 1; fov = defaultFov > 0 ? defaultFov : 80; DualGrapple.showArms = true; }
         }
 
         // ============ PRESETS TAB ============

@@ -1,0 +1,6 @@
+installer-stage/
+source/bin/
+source/obj/
+Assembly-CSharp.staged.dll
+Assembly-CSharp.patched.dll
+*.exe
